@@ -3,24 +3,6 @@
 #include <cmath>
 
 //==============================================================================
-// Sync table (24 divisions, in quarter-note beats)
-//==============================================================================
-const char* const SaichanProcessor::syncNames[SaichanProcessor::numSyncDivisions] =
-{
-    "1/1",  "1/2",  "1/4",  "1/8",  "1/16",  "1/32",  "1/64",  "1/128",
-    "1/1T", "1/2T", "1/4T", "1/8T", "1/16T", "1/32T", "1/64T", "1/128T",
-    "1/1D", "1/2D", "1/4D", "1/8D", "1/16D", "1/32D", "1/64D", "1/128D"
-};
-
-const double SaichanProcessor::syncBeats[SaichanProcessor::numSyncDivisions] =
-{
-    4.0, 2.0, 1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125,
-    8.0 / 3.0, 4.0 / 3.0, 2.0 / 3.0, 1.0 / 3.0,
-    1.0 / 6.0, 1.0 / 12.0, 1.0 / 24.0, 1.0 / 48.0,
-    6.0, 3.0, 1.5, 0.75, 0.375, 0.1875, 0.09375, 0.046875
-};
-
-//==============================================================================
 // Constructor
 //==============================================================================
 SaichanProcessor::SaichanProcessor()
@@ -30,12 +12,13 @@ SaichanProcessor::SaichanProcessor()
       apvts (*this, nullptr, "PARAMS", createParameterLayout())
 {
     pRate      = apvts.getRawParameterValue ("rate");
-    pRateMode  = apvts.getRawParameterValue ("ratemode");
     pSemitones = apvts.getRawParameterValue ("semitones");
     pHighPass  = apvts.getRawParameterValue ("highpass");
     pLowPass   = apvts.getRawParameterValue ("lowpass");
     pLowPassAuto = apvts.getRawParameterValue ("lowpassauto");
     pLowPassBars = apvts.getRawParameterValue ("lowpassbars");
+    pHighPassAuto = apvts.getRawParameterValue ("highpassauto");
+    pHighPassBars = apvts.getRawParameterValue ("highpassbars");
     pNoise     = apvts.getRawParameterValue ("noise");
     pNoiseSync = apvts.getRawParameterValue ("noisesync");
     pDepth     = apvts.getRawParameterValue ("depth");
@@ -58,11 +41,6 @@ SaichanProcessor::createParameterLayout()
         "RATE",
         juce::NormalisableRange<float> (0.0f, 32.0f, 0.01f),
         8.0f));
-
-    params.push_back (std::make_unique<juce::AudioParameterBool> (
-        juce::ParameterID { "ratemode", 1 },
-        "RATE MODE",
-        true));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "semitones", 1 },
@@ -87,6 +65,13 @@ SaichanProcessor::createParameterLayout()
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID { "lowpassbars", 1 }, "LOW PASS RISE BARS",
+        juce::StringArray { "4 BARS", "8 BARS", "16 BARS", "32 BARS" }, 0));
+
+    params.push_back (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "highpassauto", 1 }, "HIGH PASS AUTO RISE", false));
+
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "highpassbars", 1 }, "HIGH PASS RISE BARS",
         juce::StringArray { "4 BARS", "8 BARS", "16 BARS", "32 BARS" }, 0));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
@@ -196,10 +181,14 @@ void SaichanProcessor::prepareToPlay (double sr, int)
     smoothedRateHz = 2.0f;
     smoothedSemitones = 0.0f;
     noiseInputEnvelope = 0.0f;
-    autoRiseWasPlaying = false;
-    autoRiseWasEnabled = false;
-    autoRiseFallbackBeats = 0.0;
-    autoRiseLastBars = -1;
+    lowPassRiseTriggered = false;
+    highPassRiseTriggered = false;
+    lowPassRiseWasEnabled = false;
+    highPassRiseWasEnabled = false;
+    lowPassRiseElapsedBeats = 0.0;
+    highPassRiseElapsedBeats = 0.0;
+    lowPassRiseLastBars = -1;
+    highPassRiseLastBars = -1;
 
     pitchDelayBuffer.setSize (2, juce::jmax (2048, (int) (sampleRate * 0.25)));
     pitchDelayBuffer.clear();
@@ -240,7 +229,6 @@ void SaichanProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         return;
 
     const float requestedRate = pRate->load();
-    const bool syncMode = pRateMode->load() > 0.5f;
     const float requestedSemitones = pSemitones->load();
     const float glideMs = pGlide->load();
     const float outputDb = pOutput->load();
@@ -254,84 +242,65 @@ void SaichanProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     // Curva cuadrática: el volumen sube de forma suave con la perilla
     const float noiseGain = noiseLevel * noiseLevel * 0.25f;
 
-    // BPM y posición musical desde el host.
-    bool hostIsPlaying = false;
-    bool hasHostPpq = false;
-    double blockStartPpq = 0.0;
+    // El tempo del host define cuánto duran los BARS, pero el conteo
+    // comienza únicamente cuando el detector recibe audio en la entrada.
     if (auto* playHead = getPlayHead())
     {
         if (auto position = playHead->getPosition())
         {
-            // getIsPlaying() devuelve bool en esta version de JUCE.
-            hostIsPlaying = position->getIsPlaying();
-
             if (auto hostBpm = position->getBpm())
                 bpm = juce::jlimit (30.0, 300.0, *hostBpm);
-            if (auto ppq = position->getPpqPosition())
-            {
-                blockStartPpq = *ppq;
-                hasHostPpq = true;
-            }
-
         }
     }
 
-    const bool autoRiseEnabled = pLowPassAuto->load() > 0.5f;
+    const bool lowPassAutoEnabled = pLowPassAuto->load() > 0.5f;
+    const bool highPassAutoEnabled = pHighPassAuto->load() > 0.5f;
     const int barsChoices[] = { 4, 8, 16, 32 };
-    const int barsIndex = juce::jlimit (0, 3, juce::roundToInt (pLowPassBars->load()));
-    const int riseBars = barsChoices[barsIndex];
-    const double riseDurationBeats = (double) riseBars * 4.0;
-
-    // AUTO RISE: un solo barrido desde el mínimo (200 Hz) hasta 20 kHz.
-    // El contador avanza con el audio procesado para no reiniciarse si hay un loop.
-    double elapsedRiseBeats = 0.0;
+    const int lowPassBarsIndex = juce::jlimit (0, 3, juce::roundToInt (pLowPassBars->load()));
+    const int highPassBarsIndex = juce::jlimit (0, 3, juce::roundToInt (pHighPassBars->load()));
+    const int lowPassRiseBars = barsChoices[lowPassBarsIndex];
+    const int highPassRiseBars = barsChoices[highPassBarsIndex];
+    const double lowPassRiseDurationBeats = (double) lowPassRiseBars * 4.0;
+    const double highPassRiseDurationBeats = (double) highPassRiseBars * 4.0;
     const double beatsPerSample = bpm / (60.0 * sampleRate);
-
-    if (autoRiseEnabled && hostIsPlaying)
-    {
-        const bool settingsChanged = ! autoRiseWasEnabled || ! autoRiseWasPlaying
-            || riseBars != autoRiseLastBars;
-
-        if (settingsChanged)
-            autoRiseFallbackBeats = 0.0;
-
-        elapsedRiseBeats = autoRiseFallbackBeats;
-        autoRiseFallbackBeats += numSamples * beatsPerSample;
-        autoRiseWasPlaying = true;
-    }
-    else
-    {
-        autoRiseWasPlaying = false;
-        autoRiseFallbackBeats = 0.0;
-        elapsedRiseBeats = 0.0;
-    }
-
-    autoRiseWasEnabled = autoRiseEnabled;
-    autoRiseLastBars = riseBars;
-
+    const double manualHighPass = pHighPass->load();
     const double manualLowPass = pLowPass->load();
-    const double initialAutoCutoff = autoRiseEnabled && hostIsPlaying
-        ? 200.0 : manualLowPass;
-    updateFilters (pHighPass->load(), initialAutoCutoff);
+
+    // Cambiar BARS o apagar/encender un barrido lo rearma: espera audio nuevo.
+    if (! lowPassAutoEnabled)
+    {
+        lowPassRiseTriggered = false;
+        lowPassRiseElapsedBeats = 0.0;
+    }
+    else if (! lowPassRiseWasEnabled || lowPassRiseBars != lowPassRiseLastBars)
+    {
+        lowPassRiseTriggered = false;
+        lowPassRiseElapsedBeats = 0.0;
+    }
+
+    if (! highPassAutoEnabled)
+    {
+        highPassRiseTriggered = false;
+        highPassRiseElapsedBeats = 0.0;
+    }
+    else if (! highPassRiseWasEnabled || highPassRiseBars != highPassRiseLastBars)
+    {
+        highPassRiseTriggered = false;
+        highPassRiseElapsedBeats = 0.0;
+    }
+
+    lowPassRiseWasEnabled = lowPassAutoEnabled;
+    highPassRiseWasEnabled = highPassAutoEnabled;
+    lowPassRiseLastBars = lowPassRiseBars;
+    highPassRiseLastBars = highPassRiseBars;
+
+    // Los filtros principales se ajustan sample-accurate dentro del loop de audio.
     updateNoiseFilters (pNoiseHighPass->load(), pNoiseLowPass->load());
 
-    // Convertir RATE a frecuencia objetivo; el glide suaviza también cambios de SYNC.
+    // RATE funciona exclusivamente en Hz (0 = apagado).
     const bool requestedPumpEnabled = requestedRate > 0.001f;
-    double targetCycleSeconds = 0.5;
-    if (requestedPumpEnabled)
-    {
-        if (syncMode)
-        {
-            const int division = juce::jlimit (1, numSyncDivisions,
-                                                juce::roundToInt (requestedRate));
-            targetCycleSeconds = syncBeats[division - 1] * 60.0 / bpm;
-        }
-        else
-        {
-            const double frequency = juce::jlimit (0.01, 32.0, (double) requestedRate);
-            targetCycleSeconds = 1.0 / frequency;
-        }
-    }
+    const double frequency = juce::jlimit (0.01, 32.0, (double) requestedRate);
+    const double targetCycleSeconds = requestedPumpEnabled ? 1.0 / frequency : 0.5;
     const float targetRateHz = requestedPumpEnabled
         ? (float) (1.0 / targetCycleSeconds) : 0.0f;
 
@@ -373,16 +342,61 @@ void SaichanProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     for (int i = 0; i < numSamples; ++i)
     {
-        if (autoRiseEnabled && hostIsPlaying && (i % 16 == 0))
-        {
-            const double musicalPosition = elapsedRiseBeats + (double) i * beatsPerSample;
-            const double riseProgress = juce::jlimit (0.0, 1.0,
-                musicalPosition / riseDurationBeats);
+        // Detectar audio de entrada (no el inicio de la canción/playhead).
+        // El umbral evita disparos por ruido digital muy bajo.
+        const float rawInputLevel = juce::jmax (std::abs (left[i]), std::abs (right[i]));
+        constexpr float autoRiseDetectionThreshold = 0.001f; // aprox. -60 dBFS
 
-            // De 200 Hz a 20.000 Hz en los compases elegidos; al terminar queda abierto.
-            const double automatedCutoff = 200.0 * std::pow (100.0, riseProgress);
-            updateFilters (pHighPass->load(), automatedCutoff);
+        if (rawInputLevel >= autoRiseDetectionThreshold)
+        {
+            if (lowPassAutoEnabled && ! lowPassRiseTriggered)
+            {
+                lowPassRiseTriggered = true;
+                lowPassRiseElapsedBeats = 0.0;
+            }
+            if (highPassAutoEnabled && ! highPassRiseTriggered)
+            {
+                highPassRiseTriggered = true;
+                highPassRiseElapsedBeats = 0.0;
+            }
         }
+
+        double lowPassProgress = 0.0;
+        double highPassProgress = 0.0;
+
+        if (lowPassAutoEnabled && lowPassRiseTriggered)
+        {
+            lowPassProgress = juce::jlimit (0.0, 1.0,
+                lowPassRiseElapsedBeats / lowPassRiseDurationBeats);
+            if (lowPassRiseElapsedBeats < lowPassRiseDurationBeats)
+                lowPassRiseElapsedBeats += beatsPerSample;
+        }
+
+        if (highPassAutoEnabled && highPassRiseTriggered)
+        {
+            highPassProgress = juce::jlimit (0.0, 1.0,
+                highPassRiseElapsedBeats / highPassRiseDurationBeats);
+            if (highPassRiseElapsedBeats < highPassRiseDurationBeats)
+                highPassRiseElapsedBeats += beatsPerSample;
+        }
+
+        // Barridos logarítmicos: LP 20 Hz -> 20 kHz; HP 20 kHz -> valor de la perilla.
+        const double automatedLowPass = lowPassAutoEnabled
+            ? 20.0 * std::pow (1000.0, lowPassProgress) : manualLowPass;
+        const double automatedHighPass = highPassAutoEnabled
+            ? 20000.0 * std::pow (juce::jmax (0.001, manualHighPass / 20000.0), highPassProgress)
+            : manualHighPass;
+
+        if ((i % 16) == 0)
+            updateFilters (automatedHighPass, automatedLowPass);
+
+        // Silencio digital total al comienzo; abre suavemente durante el barrido.
+        double autoRiseGain = 1.0;
+        if (lowPassAutoEnabled)
+            autoRiseGain = juce::jmin (autoRiseGain, lowPassProgress);
+        if (highPassAutoEnabled)
+            autoRiseGain = juce::jmin (autoRiseGain, highPassProgress);
+        autoRiseGain = autoRiseGain * autoRiseGain * (3.0 - 2.0 * autoRiseGain);
 
         smoothedRateHz += (targetForSmoothing - smoothedRateHz) * glideCoefficient;
         smoothedSemitones += (requestedSemitones - smoothedSemitones) * semitoneCoefficient;
@@ -513,8 +527,8 @@ void SaichanProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         noiseL = noiseLpFilters[0].process (noiseL);
         noiseR = noiseLpFilters[1].process (noiseR);
 
-        outL = (outL + noiseL) * outputGain;
-        outR = (outR + noiseR) * outputGain;
+        outL = (outL + noiseL) * outputGain * (float) autoRiseGain;
+        outR = (outR + noiseR) * outputGain * (float) autoRiseGain;
 
         left[i] = outL;
         right[i] = outR;

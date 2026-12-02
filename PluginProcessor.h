@@ -62,10 +62,6 @@ struct SaichanBiquad
 class SaichanProcessor : public juce::AudioProcessor
 {
 public:
-    static constexpr int numSyncDivisions = 24;
-    static const char* const syncNames[numSyncDivisions];
-    static const double syncBeats[numSyncDivisions];
-
     SaichanProcessor();
     ~SaichanProcessor() override = default;
 
@@ -119,12 +115,13 @@ private:
     static constexpr float butterworthQ[filterStages] = { 0.5098f, 0.6013f, 0.8999f, 2.5629f };
 
     std::atomic<float>* pRate = nullptr;
-    std::atomic<float>* pRateMode = nullptr;
     std::atomic<float>* pSemitones = nullptr;
     std::atomic<float>* pHighPass = nullptr;
     std::atomic<float>* pLowPass = nullptr;
     std::atomic<float>* pLowPassAuto = nullptr;
     std::atomic<float>* pLowPassBars = nullptr;
+    std::atomic<float>* pHighPassAuto = nullptr;
+    std::atomic<float>* pHighPassBars = nullptr;
     std::atomic<float>* pNoise = nullptr;
     std::atomic<float>* pNoiseSync = nullptr;
     std::atomic<float>* pDepth = nullptr;
@@ -162,11 +159,15 @@ private:
     // Detector de entrada para que el NOISE solo aparezca cuando hay señal.
     float noiseInputEnvelope = 0.0f;
 
-    // Estado del barrido único LOW PASS AUTO RISE.
-    bool autoRiseWasPlaying = false;
-    bool autoRiseWasEnabled = false;
-    double autoRiseFallbackBeats = 0.0;
-    int autoRiseLastBars = -1;
+    // Estados independientes: ambos barridos arrancan al detectar audio real en la entrada.
+    bool lowPassRiseTriggered = false;
+    bool highPassRiseTriggered = false;
+    bool lowPassRiseWasEnabled = false;
+    bool highPassRiseWasEnabled = false;
+    double lowPassRiseElapsedBeats = 0.0;
+    double highPassRiseElapsedBeats = 0.0;
+    int lowPassRiseLastBars = -1;
+    int highPassRiseLastBars = -1;
 
     juce::Random noiseRandom;
 

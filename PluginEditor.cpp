@@ -303,17 +303,6 @@ SaichanEditor::SaichanEditor (SaichanProcessor& p)
         if (value < 0.01)
             return juce::String ("OFF");
 
-        const bool sync = processor.apvts
-            .getRawParameterValue ("ratemode")->load() > 0.5f;
-
-        if (sync)
-        {
-            const int index = juce::jlimit (
-                1, SaichanProcessor::numSyncDivisions, juce::roundToInt (value));
-
-            return juce::String (SaichanProcessor::syncNames[index - 1]);
-        }
-
         return juce::String (value, 2) + " Hz";
     };
     addAndMakeVisible (rateKnob);
@@ -395,14 +384,17 @@ SaichanEditor::SaichanEditor (SaichanProcessor& p)
     setupLabel (noiseHpLabel, "NOISE HP");
     setupLabel (noiseLpLabel, "NOISE LP");
 
-    syncButton.setClickingTogglesState (true);
     noiseSyncButton.setClickingTogglesState (true);
-    addAndMakeVisible (syncButton);
     addAndMakeVisible (noiseSyncButton);
+
+    highPassAutoButton.setClickingTogglesState (true);
+    addAndMakeVisible (highPassAutoButton);
+    highPassBarsBox.addItemList (
+        juce::StringArray { "4 BARS", "8 BARS", "16 BARS", "32 BARS" }, 1);
+    addAndMakeVisible (highPassBarsBox);
 
     lowPassAutoButton.setClickingTogglesState (true);
     addAndMakeVisible (lowPassAutoButton);
-
     lowPassBarsBox.addItemList (
         juce::StringArray { "4 BARS", "8 BARS", "16 BARS", "32 BARS" }, 1);
     addAndMakeVisible (lowPassBarsBox);
@@ -435,19 +427,18 @@ SaichanEditor::SaichanEditor (SaichanProcessor& p)
     noiseLpAttachment = std::make_unique<SliderAttachment> (
         processor.apvts, "noiselp", noiseLpKnob);
 
-    syncAttachment = std::make_unique<ButtonAttachment> (
-        processor.apvts, "ratemode", syncButton);
-
     noiseSyncAttachment = std::make_unique<ButtonAttachment> (
         processor.apvts, "noisesync", noiseSyncButton);
+
+    highPassAutoAttachment = std::make_unique<ButtonAttachment> (
+        processor.apvts, "highpassauto", highPassAutoButton);
+    highPassBarsAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
+        processor.apvts, "highpassbars", highPassBarsBox);
 
     lowPassAutoAttachment = std::make_unique<ButtonAttachment> (
         processor.apvts, "lowpassauto", lowPassAutoButton);
     lowPassBarsAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
         processor.apvts, "lowpassbars", lowPassBarsBox);
-
-    appliedSync = syncButton.getToggleState();
-    applyRateRange (appliedSync);
 
     startTimerHz (30);
 }
@@ -458,28 +449,8 @@ SaichanEditor::~SaichanEditor()
     setLookAndFeel (nullptr);
 }
 
-void SaichanEditor::applyRateRange (bool sync)
-{
-    appliedSync = sync;
-
-    if (sync)
-        rateKnob.setRange (0.0, (double) SaichanProcessor::numSyncDivisions, 1.0);
-    else
-        rateKnob.setRange (0.0, 32.0, 0.01);
-
-    syncButton.setButtonText (sync ? "SYNC" : "HZ");
-
-    rateKnob.setValue (rateKnob.getValue(), juce::sendNotificationSync);
-    rateKnob.repaint();
-}
-
 void SaichanEditor::timerCallback()
 {
-    const bool sync = syncButton.getToggleState();
-
-    if (sync != appliedSync)
-        applyRateRange (sync);
-
     repaint();
 }
 
@@ -528,7 +499,6 @@ void SaichanEditor::resized()
         topLabels[i]->setBounds (x, row1LabelY, knobW, 20);
         topSliders[i]->setBounds (x, row1KnobY, knobW, knobH);
     }
-    syncButton.setBounds (cellX (0) + 18, row1ButtonY, 96, 24);
 
     // Fila inferior: HIGH PASS, LOW PASS, NOISE, NOISE HP, NOISE LP
     juce::Slider* bottomSliders[] = { &highPassKnob, &lowPassKnob, &noiseKnob, &noiseHpKnob, &noiseLpKnob };
@@ -540,6 +510,8 @@ void SaichanEditor::resized()
         bottomSliders[i]->setBounds (x, row2KnobY, knobW, knobH);
     }
     noiseSyncButton.setBounds (cellX (2) + 12, row2ButtonY, 108, 24);
+    highPassAutoButton.setBounds (cellX (0), row2ButtonY, 74, 24);
+    highPassBarsBox.setBounds (cellX (0) + 76, row2ButtonY, 56, 24);
     lowPassAutoButton.setBounds (cellX (1), row2ButtonY, 74, 24);
     lowPassBarsBox.setBounds (cellX (1) + 76, row2ButtonY, 56, 24);
 }

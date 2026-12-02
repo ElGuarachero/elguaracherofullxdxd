@@ -53,7 +53,6 @@ public:
 
 private:
     void timerCallback() override;
-    void applyRateRange (bool sync);
 
     SaichanProcessor& processor;
     NeonLookAndFeel laf;
@@ -83,14 +82,14 @@ private:
     juce::Label noiseHpLabel;
     juce::Label noiseLpLabel;
 
-    juce::ToggleButton syncButton { "SYNC" };
     juce::ToggleButton noiseSyncButton { "NOISE SYNC" };
+    juce::ToggleButton highPassAutoButton { "AUTO RISE" };
+    juce::ComboBox highPassBarsBox;
     juce::ToggleButton lowPassAutoButton { "AUTO RISE" };
     juce::ComboBox lowPassBarsBox;
 
     KickstartGraph kickstart;
 
-    bool appliedSync = false;
 
     using SliderAttachment =
         juce::AudioProcessorValueTreeState::SliderAttachment;
@@ -109,8 +108,9 @@ private:
     std::unique_ptr<SliderAttachment> noiseHpAttachment;
     std::unique_ptr<SliderAttachment> noiseLpAttachment;
 
-    std::unique_ptr<ButtonAttachment> syncAttachment;
     std::unique_ptr<ButtonAttachment> noiseSyncAttachment;
+    std::unique_ptr<ButtonAttachment> highPassAutoAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> highPassBarsAttachment;
     std::unique_ptr<ButtonAttachment> lowPassAutoAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> lowPassBarsAttachment;
 
