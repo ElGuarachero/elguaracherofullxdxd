@@ -265,7 +265,13 @@ void SaichanProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     {
         if (auto position = playHead->getPosition())
         {
-            hostIsPlaying = position->getIsPlaying();
+            // JUCE 8 devuelve el estado de reproduccion como optional<bool>.
+            // Si el host no informa ese dato, usamos la posicion PPQ como
+            // respaldo para no dejar AUTO RISE bloqueado en ciertos hosts.
+            const auto playingState = position->getIsPlaying();
+            if (playingState.has_value())
+                hostIsPlaying = *playingState;
+
             if (auto hostBpm = position->getBpm())
                 bpm = juce::jlimit (30.0, 300.0, *hostBpm);
             if (auto ppq = position->getPpqPosition())
@@ -273,6 +279,9 @@ void SaichanProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                 blockStartPpq = *ppq;
                 hasHostPpq = true;
             }
+
+            if (! playingState.has_value() && hasHostPpq)
+                hostIsPlaying = true;
         }
     }
 
