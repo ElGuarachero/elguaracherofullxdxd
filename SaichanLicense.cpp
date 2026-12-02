@@ -168,9 +168,11 @@ namespace SaichanLicense
         {
             auto file = licenseFile();
             if (! file.existsAsFile()) return false;
-            auto data = file.loadFileAsData();
+            juce::MemoryBlock data;
+            if (! file.loadFileAsData (data)) return false;
             DATA_BLOB in {}, out {};
-            in.pbData = const_cast<BYTE*> (data.getData()); in.cbData = (DWORD)data.getSize();
+            in.pbData = const_cast<BYTE*> (static_cast<const BYTE*> (data.getData()));
+            in.cbData = (DWORD) data.getSize();
             if (! CryptUnprotectData (&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return false;
             signedValue = juce::String::fromUTF8 (reinterpret_cast<const char*> (out.pbData), (int)out.cbData);
             LocalFree (out.pbData);
@@ -192,8 +194,11 @@ namespace SaichanLicense
                 DWORD timeout = 12000;
                 WinHttpSetTimeouts (request, timeout, timeout, timeout, timeout);
                 const wchar_t* headers = L"Content-Type: application/json\r\n";
-                const auto utf8 = json.toUTF8();
-                ok = WinHttpSendRequest (request, headers, (DWORD)-1L, (LPVOID)utf8.getAddress(), (DWORD)utf8.size(), (DWORD)utf8.size(), 0) != FALSE;
+                const auto payload = json.toStdString();
+                const DWORD payloadBytes = static_cast<DWORD> (payload.size());
+                ok = WinHttpSendRequest (request, headers, (DWORD)-1L,
+                                         payload.empty() ? WINHTTP_NO_REQUEST_DATA : (LPVOID) payload.data(),
+                                         payloadBytes, payloadBytes, 0) != FALSE;
                 if (ok) ok = WinHttpReceiveResponse (request, nullptr) != FALSE;
                 DWORD status = 0, statusSize = sizeof(status);
                 if (ok) WinHttpQueryHeaders (request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX);
