@@ -198,10 +198,7 @@ void SaichanProcessor::prepareToPlay (double sr, int)
     noiseInputEnvelope = 0.0f;
     autoRiseWasPlaying = false;
     autoRiseWasEnabled = false;
-    autoRiseStartPpq = 0.0;
-    autoRiseLastPpq = 0.0;
     autoRiseFallbackBeats = 0.0;
-    autoRiseLastStartFrequency = -1.0f;
     autoRiseLastBars = -1;
 
     pitchDelayBuffer.setSize (2, juce::jmax (2048, (int) (sampleRate * 0.25)));
