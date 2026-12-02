@@ -26,10 +26,6 @@ SaichanProcessor::SaichanProcessor()
     pNoiseHighPass = apvts.getRawParameterValue ("noisehp");
     pNoiseLowPass  = apvts.getRawParameterValue ("noiselp");
     pOutput    = apvts.getRawParameterValue ("output");
-    pEchoMix = apvts.getRawParameterValue ("echomix");
-    pEchoTime = apvts.getRawParameterValue ("echotime");
-    pEchoFeedback = apvts.getRawParameterValue ("echofeedback");
-    pEchoFilter = apvts.getRawParameterValue ("echofilter");
 }
 
 //==============================================================================
@@ -111,18 +107,6 @@ SaichanProcessor::createParameterLayout()
         juce::ParameterID { "output", 1 }, "OUTPUT",
         juce::NormalisableRange<float> (-24.0f, 12.0f, 0.01f), 0.0f));
 
-    params.push_back (std::make_unique<juce::AudioParameterFloat> (
-        juce::ParameterID { "echomix", 1 }, "DUB ECHO MIX",
-        juce::NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> (
-        juce::ParameterID { "echotime", 1 }, "DUB ECHO TIME",
-        juce::NormalisableRange<float> (50.0f, 1000.0f, 1.0f), 375.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> (
-        juce::ParameterID { "echofeedback", 1 }, "DUB ECHO FEEDBACK",
-        juce::NormalisableRange<float> (0.0f, 0.90f, 0.001f), 0.35f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> (
-        juce::ParameterID { "echofilter", 1 }, "DUB ECHO FILTER",
-        juce::NormalisableRange<float> (300.0f, 12000.0f, 1.0f, 0.35f), 6000.0f));
 
     return { params.begin(), params.end() };
 }
@@ -209,10 +193,6 @@ void SaichanProcessor::prepareToPlay (double sr, int)
 
     pitchDelayBuffer.setSize (2, juce::jmax (2048, (int) (sampleRate * 0.25)));
     pitchDelayBuffer.clear();
-    echoDelayBuffer.setSize (2, juce::jmax (2, (int) std::ceil (sampleRate * 2.0)));
-    echoDelayBuffer.clear();
-    echoWritePosition = 0;
-    echoFilterStateL = echoFilterStateR = 0.0f;
 
     for (int ch = 0; ch < 2; ++ch)
         for (int s = 0; s < filterStages; ++s)
@@ -556,40 +536,6 @@ void SaichanProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
         // 6. Avanzar el buffer de delay
         pitchWritePosition = (pitchWritePosition + 1) % delaySize;
-    }
-
-    // DUB ECHO estéreo al final de la cadena.
-    const float echoMix = juce::jlimit (0.0f, 1.0f, pEchoMix->load());
-    const float echoFeedback = juce::jlimit (0.0f, 0.90f, pEchoFeedback->load());
-    const float echoTimeMs = juce::jlimit (50.0f, 1000.0f, pEchoTime->load());
-    const float echoCutoff = juce::jlimit (300.0f, 12000.0f, pEchoFilter->load());
-    const int echoDelaySamples = juce::jlimit (1, echoDelayBuffer.getNumSamples() - 1,
-        (int) std::round (echoTimeMs * 0.001 * sampleRate));
-    const float echoFilterCoefficient = 1.0f - std::exp (
-        -2.0f * juce::MathConstants<float>::pi * echoCutoff / (float) sampleRate);
-
-    for (int i = 0; i < numSamples; ++i)
-    {
-        const int readPosition = (echoWritePosition - echoDelaySamples
-                                  + echoDelayBuffer.getNumSamples())
-                                  % echoDelayBuffer.getNumSamples();
-
-        const float dryL = left[i];
-        const float dryR = right[i];
-        const float delayedL = echoDelayBuffer.getSample (0, readPosition);
-        const float delayedR = echoDelayBuffer.getSample (1, readPosition);
-
-        echoFilterStateL += echoFilterCoefficient * (delayedL - echoFilterStateL);
-        echoFilterStateR += echoFilterCoefficient * (delayedR - echoFilterStateR);
-
-        // Feedback cruzado para un efecto ping-pong estéreo.
-        echoDelayBuffer.setSample (0, echoWritePosition, dryL + echoFilterStateR * echoFeedback);
-        echoDelayBuffer.setSample (1, echoWritePosition, dryR + echoFilterStateL * echoFeedback);
-
-        left[i] = dryL * (1.0f - echoMix) + delayedL * echoMix;
-        right[i] = dryR * (1.0f - echoMix) + delayedR * echoMix;
-
-        echoWritePosition = (echoWritePosition + 1) % echoDelayBuffer.getNumSamples();
     }
 
     meter.store (1.0f - currentGain);
