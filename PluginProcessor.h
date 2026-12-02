@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
 #include <cmath>
+#include "SaichanLicense.h"
 
 //==============================================================================
 // Filtro biquad simple (un tramo de filtro de 2.º orden)
@@ -92,6 +93,10 @@ public:
 
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
+
+    bool isLicenseActive() const noexcept { return SaichanLicense::isLicensed(); }
+    bool activateLicense (const juce::String& serial, juce::String& message) { return SaichanLicense::activateOnline (serial, message); }
+    juce::String getLicenseStatus() const { return SaichanLicense::getStatus(); }
 
     float getMeterLevel() const noexcept
     {

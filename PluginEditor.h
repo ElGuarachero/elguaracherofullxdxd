@@ -83,14 +83,15 @@ private:
     juce::Label noiseHpLabel;
     juce::Label noiseLpLabel;
 
+    juce::TextEditor serialEntry;
+    juce::TextButton activateButton { "ACTIVAR" };
+    juce::Label licenseStatusLabel;
+
     juce::ToggleButton noiseSyncButton { "NOISE SYNC" };
     juce::ToggleButton highPassAutoButton { "AUTO RISE" };
     juce::ComboBox highPassBarsBox;
     juce::ToggleButton lowPassAutoButton { "AUTO RISE" };
     juce::ComboBox lowPassBarsBox;
-
-    juce::ComboBox scaleBox;
-    float uiScale = 1.0f;
 
     KickstartGraph kickstart;
 

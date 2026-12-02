@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <cmath>
+#include "SaichanLicense.h"
 
 //==============================================================================
 // Constructor
@@ -26,6 +27,9 @@ SaichanProcessor::SaichanProcessor()
     pNoiseHighPass = apvts.getRawParameterValue ("noisehp");
     pNoiseLowPass  = apvts.getRawParameterValue ("noiselp");
     pOutput    = apvts.getRawParameterValue ("output");
+
+    juce::String licenseMessage;
+    SaichanLicense::loadOfflineLicense (licenseMessage);
 }
 
 //==============================================================================
@@ -223,6 +227,13 @@ void SaichanProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                                      juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
+
+    if (! SaichanLicense::isLicensed())
+    {
+        buffer.clear();
+        meter.store (0.0f);
+        return;
+    }
 
     const int numSamples = buffer.getNumSamples();
 
