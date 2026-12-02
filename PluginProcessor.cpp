@@ -280,54 +280,41 @@ void SaichanProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     }
 
     const bool autoRiseEnabled = pLowPassAuto->load() > 0.5f;
-    const float lowPassStartFrequency = juce::jlimit (200.0f, 20000.0f, pLowPass->load());
     const int barsChoices[] = { 4, 8, 16, 32 };
     const int barsIndex = juce::jlimit (0, 3, juce::roundToInt (pLowPassBars->load()));
     const int riseBars = barsChoices[barsIndex];
     const double riseDurationBeats = (double) riseBars * 4.0;
 
+    // AUTO RISE: un solo barrido desde el mínimo (200 Hz) hasta 20 kHz.
+    // El contador avanza con el audio procesado para no reiniciarse si hay un loop.
     double elapsedRiseBeats = 0.0;
     const double beatsPerSample = bpm / (60.0 * sampleRate);
 
     if (autoRiseEnabled && hostIsPlaying)
     {
-        const bool settingsChanged = ! autoRiseWasEnabled
-            || std::abs (lowPassStartFrequency - autoRiseLastStartFrequency) > 0.1f
+        const bool settingsChanged = ! autoRiseWasEnabled || ! autoRiseWasPlaying
             || riseBars != autoRiseLastBars;
 
-        if (! autoRiseWasPlaying || settingsChanged)
-        {
-            autoRiseStartPpq = hasHostPpq ? blockStartPpq : 0.0;
+        if (settingsChanged)
             autoRiseFallbackBeats = 0.0;
-            autoRiseWasPlaying = true;
-        }
-        else if (hasHostPpq && blockStartPpq + 0.0001 < autoRiseLastPpq)
-        {
-            // Si el host vuelve al inicio por un loop, reiniciar la secuencia.
-            autoRiseStartPpq = blockStartPpq;
-            autoRiseFallbackBeats = 0.0;
-        }
 
-        elapsedRiseBeats = hasHostPpq
-            ? juce::jmax (0.0, blockStartPpq - autoRiseStartPpq)
-            : autoRiseFallbackBeats;
+        elapsedRiseBeats = autoRiseFallbackBeats;
         autoRiseFallbackBeats += numSamples * beatsPerSample;
-        if (hasHostPpq)
-            autoRiseLastPpq = blockStartPpq;
+        autoRiseWasPlaying = true;
     }
     else
     {
         autoRiseWasPlaying = false;
+        autoRiseFallbackBeats = 0.0;
         elapsedRiseBeats = 0.0;
     }
 
     autoRiseWasEnabled = autoRiseEnabled;
-    autoRiseLastStartFrequency = lowPassStartFrequency;
     autoRiseLastBars = riseBars;
 
     const double manualLowPass = pLowPass->load();
     const double initialAutoCutoff = autoRiseEnabled && hostIsPlaying
-        ? lowPassStartFrequency : manualLowPass;
+        ? 200.0 : manualLowPass;
     updateFilters (pHighPass->load(), initialAutoCutoff);
     updateNoiseFilters (pNoiseHighPass->load(), pNoiseLowPass->load());
 
@@ -392,18 +379,11 @@ void SaichanProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         if (autoRiseEnabled && hostIsPlaying && (i % 16 == 0))
         {
             const double musicalPosition = elapsedRiseBeats + (double) i * beatsPerSample;
-            const double cycleIndex = std::floor (musicalPosition / riseDurationBeats);
-            const double cycleProgress = std::fmod (musicalPosition, riseDurationBeats)
-                                       / riseDurationBeats;
-            const double cycleStartFrequency = lowPassStartFrequency + cycleIndex * 200.0;
+            const double riseProgress = juce::jlimit (0.0, 1.0,
+                musicalPosition / riseDurationBeats);
 
-            double automatedCutoff = 20000.0;
-            if (cycleStartFrequency < 20000.0)
-            {
-                // Barrido logarítmico: la apertura se percibe progresiva en todo el rango.
-                automatedCutoff = cycleStartFrequency
-                    * std::pow (20000.0 / cycleStartFrequency, cycleProgress);
-            }
+            // De 200 Hz a 20.000 Hz en los compases elegidos; al terminar queda abierto.
+            const double automatedCutoff = 200.0 * std::pow (100.0, riseProgress);
             updateFilters (pHighPass->load(), automatedCutoff);
         }
 
