@@ -89,6 +89,9 @@ private:
     juce::ToggleButton lowPassAutoButton { "AUTO RISE" };
     juce::ComboBox lowPassBarsBox;
 
+    juce::ComboBox scaleBox;
+    float uiScale = 1.0f;
+
     KickstartGraph kickstart;
 
 

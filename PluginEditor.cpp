@@ -421,6 +421,26 @@ SaichanEditor::SaichanEditor (SaichanProcessor& p)
         juce::StringArray { "4 BARS", "8 BARS", "16 BARS" }, 1);
     addAndMakeVisible (lowPassBarsBox);
 
+    // Escala visual de la interfaz (no modifica parámetros ni audio).
+    scaleBox.addItemList (
+        juce::StringArray { "25%", "50%", "75%", "100%",
+                            "125%", "150%", "200%" }, 1);
+    scaleBox.setSelectedId (4, juce::dontSendNotification);
+    scaleBox.setTooltip ("ESCALA DE LA INTERFAZ");
+    addAndMakeVisible (scaleBox);
+    scaleBox.onChange = [this]
+    {
+        const int selected = scaleBox.getSelectedId();
+        if (selected >= 1 && selected <= 7)
+        {
+            constexpr float scales[] = { 0.25f, 0.50f, 0.75f, 1.00f,
+                                         1.25f, 1.50f, 2.00f };
+            uiScale = scales[selected - 1];
+            setSize (juce::roundToInt (windowSize * uiScale),
+                     juce::roundToInt (windowSize * uiScale));
+        }
+    };
+
     addAndMakeVisible (kickstart);
 
     rateAttachment = std::make_unique<SliderAttachment> (
@@ -462,6 +482,7 @@ SaichanEditor::SaichanEditor (SaichanProcessor& p)
     lowPassBarsAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
         processor.apvts, "lowpassbars", lowPassBarsBox);
 
+    resized();
     startTimerHz (30);
 }
 
@@ -478,7 +499,11 @@ void SaichanEditor::timerCallback()
 
 void SaichanEditor::paint (juce::Graphics& g)
 {
-    const auto bounds = getLocalBounds().toFloat();
+    // Dibuja todo el fondo y la decoración en coordenadas base de 800x800.
+    g.addTransform (juce::AffineTransform::scale (uiScale));
+    const auto bounds = juce::Rectangle<float> (0.0f, 0.0f,
+                                                (float) windowSize,
+                                                (float) windowSize);
 
     if (background.isValid())
         g.drawImage (background, bounds);
@@ -527,7 +552,17 @@ void SaichanEditor::paint (juce::Graphics& g)
 
 void SaichanEditor::resized()
 {
-    kickstart.setBounds (24, 24, 260, 118);
+    // Las posiciones se escalan y cada componente transforma también su
+    // contenido (texto, perillas y controles), manteniendo proporciones.
+    auto place = [this] (juce::Component& component, int x, int y, int w, int h)
+    {
+        component.setBounds (juce::roundToInt (x * uiScale),
+                             juce::roundToInt (y * uiScale), w, h);
+        component.setTransform (juce::AffineTransform::scale (uiScale));
+    };
+
+    place (kickstart, 24, 24, 260, 118);
+    place (scaleBox, 650, 24, 120, 28);
 
     // Fila superior: RATE, VOLUME, SEMITONES, GLIDE, OUTPUT
     juce::Slider* topSliders[] = { &rateKnob, &volumeKnob, &semitonesKnob, &glideKnob, &outputKnob };
@@ -535,8 +570,8 @@ void SaichanEditor::resized()
     for (int i = 0; i < 5; ++i)
     {
         const int x = cellX (i);
-        topLabels[i]->setBounds (x, row1LabelY, knobW, 20);
-        topSliders[i]->setBounds (x, row1KnobY, knobW, knobH);
+        place (*topLabels[i], x, row1LabelY, knobW, 20);
+        place (*topSliders[i], x, row1KnobY, knobW, knobH);
     }
 
     // Fila inferior: HIGH PASS, LOW PASS, NOISE, NOISE HP, NOISE LP
@@ -545,13 +580,13 @@ void SaichanEditor::resized()
     for (int i = 0; i < 5; ++i)
     {
         const int x = cellX (i);
-        bottomLabels[i]->setBounds (x, row2LabelY, knobW, 20);
-        bottomSliders[i]->setBounds (x, row2KnobY, knobW, knobH);
+        place (*bottomLabels[i], x, row2LabelY, knobW, 20);
+        place (*bottomSliders[i], x, row2KnobY, knobW, knobH);
     }
-    noiseSyncButton.setBounds (cellX (2) + 12, row2ButtonY, 108, 24);
-    highPassAutoButton.setBounds (cellX (0), row2ButtonY, 74, 24);
-    highPassBarsBox.setBounds (cellX (0) + 76, row2ButtonY, 56, 24);
-    lowPassAutoButton.setBounds (cellX (1), row2ButtonY, 74, 24);
-    lowPassBarsBox.setBounds (cellX (1) + 76, row2ButtonY, 56, 24);
 
+    place (noiseSyncButton, cellX (2) + 12, row2ButtonY, 108, 24);
+    place (highPassAutoButton, cellX (0), row2ButtonY, 74, 24);
+    place (highPassBarsBox, cellX (0) + 76, row2ButtonY, 56, 24);
+    place (lowPassAutoButton, cellX (1), row2ButtonY, 74, 24);
+    place (lowPassBarsBox, cellX (1) + 76, row2ButtonY, 56, 24);
 }
