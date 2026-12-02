@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_basics/utilities/juce_Reverb.h>
 #include <atomic>
 #include <cmath>
 
@@ -129,6 +130,12 @@ private:
     std::atomic<float>* pNoiseHighPass = nullptr;
     std::atomic<float>* pNoiseLowPass = nullptr;
     std::atomic<float>* pOutput = nullptr;
+    std::atomic<float>* pReverbMix = nullptr;
+    std::atomic<float>* pReverbSize = nullptr;
+    std::atomic<float>* pReverbDamping = nullptr;
+    std::atomic<float>* pReverbWidth = nullptr;
+
+    juce::Reverb reverb;
 
     std::atomic<float> meter { 0.0f };
     std::atomic<float> visualPhase { 0.0f };

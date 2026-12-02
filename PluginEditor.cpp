@@ -373,6 +373,21 @@ SaichanEditor::SaichanEditor (SaichanProcessor& p)
     setupFrequencyKnob (noiseHpKnob, 20.0, 20000.0, 20.0);
     setupFrequencyKnob (noiseLpKnob, 200.0, 20000.0, 20000.0);
 
+    auto setupReverbKnob = [&] (juce::Slider& slider, double def, const juce::String& suffix)
+    {
+        slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 66, 16);
+        slider.setRange (0.0, 1.0, 0.001);
+        slider.setDoubleClickReturnValue (true, def);
+        slider.textFromValueFunction = [suffix] (double v)
+        { return juce::String (juce::roundToInt (v * 100.0)) + suffix; };
+        addAndMakeVisible (slider);
+    };
+    setupReverbKnob (reverbMixKnob, 0.0, " %");
+    setupReverbKnob (reverbSizeKnob, 0.5, " %");
+    setupReverbKnob (reverbDampingKnob, 0.5, " %");
+    setupReverbKnob (reverbWidthKnob, 1.0, " %");
+
     setupLabel (rateLabel, "RATE");
     setupLabel (volumeLabel, "VOLUME");
     setupLabel (semitonesLabel, "SEMITONES");
@@ -384,19 +399,30 @@ SaichanEditor::SaichanEditor (SaichanProcessor& p)
     setupLabel (noiseHpLabel, "NOISE HP");
     setupLabel (noiseLpLabel, "NOISE LP");
 
+    setupLabel (reverbTitleLabel, "REVERB");
+    setupLabel (reverbMixLabel, "MIX\n(cantidad)");
+    setupLabel (reverbSizeLabel, "SIZE\n(cola)");
+    setupLabel (reverbDampingLabel, "DAMPING\n(agudos)");
+    setupLabel (reverbWidthLabel, "WIDTH\n(estéreo)");
+    reverbTitleLabel.setFont (juce::Font (16.0f, juce::Font::bold));
+    reverbMixLabel.setFont (juce::Font (10.0f, juce::Font::bold));
+    reverbSizeLabel.setFont (juce::Font (10.0f, juce::Font::bold));
+    reverbDampingLabel.setFont (juce::Font (10.0f, juce::Font::bold));
+    reverbWidthLabel.setFont (juce::Font (10.0f, juce::Font::bold));
+
     noiseSyncButton.setClickingTogglesState (true);
     addAndMakeVisible (noiseSyncButton);
 
     highPassAutoButton.setClickingTogglesState (true);
     addAndMakeVisible (highPassAutoButton);
     highPassBarsBox.addItemList (
-        juce::StringArray { "4 BARS", "8 BARS", "16 BARS", "32 BARS" }, 1);
+        juce::StringArray { "4 BARS", "8 BARS", "16 BARS" }, 1);
     addAndMakeVisible (highPassBarsBox);
 
     lowPassAutoButton.setClickingTogglesState (true);
     addAndMakeVisible (lowPassAutoButton);
     lowPassBarsBox.addItemList (
-        juce::StringArray { "4 BARS", "8 BARS", "16 BARS", "32 BARS" }, 1);
+        juce::StringArray { "4 BARS", "8 BARS", "16 BARS" }, 1);
     addAndMakeVisible (lowPassBarsBox);
 
     addAndMakeVisible (kickstart);
@@ -426,6 +452,14 @@ SaichanEditor::SaichanEditor (SaichanProcessor& p)
         processor.apvts, "noisehp", noiseHpKnob);
     noiseLpAttachment = std::make_unique<SliderAttachment> (
         processor.apvts, "noiselp", noiseLpKnob);
+    reverbMixAttachment = std::make_unique<SliderAttachment> (
+        processor.apvts, "reverbmix", reverbMixKnob);
+    reverbSizeAttachment = std::make_unique<SliderAttachment> (
+        processor.apvts, "reverbsize", reverbSizeKnob);
+    reverbDampingAttachment = std::make_unique<SliderAttachment> (
+        processor.apvts, "reverbdamping", reverbDampingKnob);
+    reverbWidthAttachment = std::make_unique<SliderAttachment> (
+        processor.apvts, "reverbwidth", reverbWidthKnob);
 
     noiseSyncAttachment = std::make_unique<ButtonAttachment> (
         processor.apvts, "noisesync", noiseSyncButton);
@@ -474,6 +508,12 @@ void SaichanEditor::paint (juce::Graphics& g)
         g.drawImageWithin (logo, 280, 280, 240, 240,
                            juce::RectanglePlacement::centred);
 
+    auto reverbPanel = juce::Rectangle<float> (420.0f, 18.0f, 365.0f, 224.0f);
+    g.setColour (juce::Colour (0xc4020811));
+    g.fillRoundedRectangle (reverbPanel, 14.0f);
+    g.setColour (NeonLookAndFeel::sky.withAlpha (0.55f));
+    g.drawRoundedRectangle (reverbPanel, 14.0f, 1.2f);
+
     g.setColour (NeonLookAndFeel::sky.withAlpha (0.7f));
     g.drawRoundedRectangle (bounds.reduced (7.0f), 17.0f, 2.0f);
 
@@ -514,4 +554,19 @@ void SaichanEditor::resized()
     highPassBarsBox.setBounds (cellX (0) + 76, row2ButtonY, 56, 24);
     lowPassAutoButton.setBounds (cellX (1), row2ButtonY, 74, 24);
     lowPassBarsBox.setBounds (cellX (1) + 76, row2ButtonY, 56, 24);
+
+    // Apartado REVERB compacto en la zona superior derecha.
+    reverbTitleLabel.setBounds (432, 25, 340, 22);
+    juce::Slider* reverbSliders[] = {
+        &reverbMixKnob, &reverbSizeKnob, &reverbDampingKnob, &reverbWidthKnob
+    };
+    juce::Label* reverbLabels[] = {
+        &reverbMixLabel, &reverbSizeLabel, &reverbDampingLabel, &reverbWidthLabel
+    };
+    for (int i = 0; i < 4; ++i)
+    {
+        const int x = 430 + i * 88;
+        reverbSliders[i]->setBounds (x, 55, 82, 105);
+        reverbLabels[i]->setBounds (x - 3, 165, 88, 34);
+    }
 }

@@ -70,6 +70,10 @@ private:
     juce::Slider outputKnob;
     juce::Slider noiseHpKnob;
     juce::Slider noiseLpKnob;
+    juce::Slider reverbMixKnob;
+    juce::Slider reverbSizeKnob;
+    juce::Slider reverbDampingKnob;
+    juce::Slider reverbWidthKnob;
 
     juce::Label rateLabel;
     juce::Label volumeLabel;
@@ -81,6 +85,11 @@ private:
     juce::Label outputLabel;
     juce::Label noiseHpLabel;
     juce::Label noiseLpLabel;
+    juce::Label reverbTitleLabel;
+    juce::Label reverbMixLabel;
+    juce::Label reverbSizeLabel;
+    juce::Label reverbDampingLabel;
+    juce::Label reverbWidthLabel;
 
     juce::ToggleButton noiseSyncButton { "NOISE SYNC" };
     juce::ToggleButton highPassAutoButton { "AUTO RISE" };
@@ -107,6 +116,10 @@ private:
     std::unique_ptr<SliderAttachment> outputAttachment;
     std::unique_ptr<SliderAttachment> noiseHpAttachment;
     std::unique_ptr<SliderAttachment> noiseLpAttachment;
+    std::unique_ptr<SliderAttachment> reverbMixAttachment;
+    std::unique_ptr<SliderAttachment> reverbSizeAttachment;
+    std::unique_ptr<SliderAttachment> reverbDampingAttachment;
+    std::unique_ptr<SliderAttachment> reverbWidthAttachment;
 
     std::unique_ptr<ButtonAttachment> noiseSyncAttachment;
     std::unique_ptr<ButtonAttachment> highPassAutoAttachment;

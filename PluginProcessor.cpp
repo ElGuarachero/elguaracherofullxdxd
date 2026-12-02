@@ -26,6 +26,10 @@ SaichanProcessor::SaichanProcessor()
     pNoiseHighPass = apvts.getRawParameterValue ("noisehp");
     pNoiseLowPass  = apvts.getRawParameterValue ("noiselp");
     pOutput    = apvts.getRawParameterValue ("output");
+    pReverbMix = apvts.getRawParameterValue ("reverbmix");
+    pReverbSize = apvts.getRawParameterValue ("reverbsize");
+    pReverbDamping = apvts.getRawParameterValue ("reverbdamping");
+    pReverbWidth = apvts.getRawParameterValue ("reverbwidth");
 }
 
 //==============================================================================
@@ -65,14 +69,14 @@ SaichanProcessor::createParameterLayout()
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID { "lowpassbars", 1 }, "LOW PASS RISE BARS",
-        juce::StringArray { "4 BARS", "8 BARS", "16 BARS", "32 BARS" }, 0));
+        juce::StringArray { "4 BARS", "8 BARS", "16 BARS" }, 0));
 
     params.push_back (std::make_unique<juce::AudioParameterBool> (
         juce::ParameterID { "highpassauto", 1 }, "HIGH PASS AUTO RISE", false));
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID { "highpassbars", 1 }, "HIGH PASS RISE BARS",
-        juce::StringArray { "4 BARS", "8 BARS", "16 BARS", "32 BARS" }, 0));
+        juce::StringArray { "4 BARS", "8 BARS", "16 BARS" }, 0));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "noise", 1 },
@@ -106,6 +110,19 @@ SaichanProcessor::createParameterLayout()
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "output", 1 }, "OUTPUT",
         juce::NormalisableRange<float> (-24.0f, 12.0f, 0.01f), 0.0f));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "reverbmix", 1 }, "REVERB MIX",
+        juce::NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "reverbsize", 1 }, "REVERB SIZE",
+        juce::NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.5f));
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "reverbdamping", 1 }, "REVERB DAMPING",
+        juce::NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.5f));
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "reverbwidth", 1 }, "REVERB WIDTH",
+        juce::NormalisableRange<float> (0.0f, 1.0f, 0.001f), 1.0f));
 
     return { params.begin(), params.end() };
 }
@@ -192,6 +209,8 @@ void SaichanProcessor::prepareToPlay (double sr, int)
 
     pitchDelayBuffer.setSize (2, juce::jmax (2048, (int) (sampleRate * 0.25)));
     pitchDelayBuffer.clear();
+    reverb.reset();
+    reverb.setSampleRate (sampleRate);
 
     for (int ch = 0; ch < 2; ++ch)
         for (int s = 0; s < filterStages; ++s)
@@ -235,6 +254,16 @@ void SaichanProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     const float noiseLevel = pNoise->load();
     const bool noiseFollowsRate = pNoiseSync->load() > 0.5f;
 
+    juce::Reverb::Parameters reverbParams;
+    const float reverbMix = juce::jlimit (0.0f, 1.0f, pReverbMix->load());
+    reverbParams.roomSize = juce::jlimit (0.0f, 1.0f, pReverbSize->load());
+    reverbParams.damping = juce::jlimit (0.0f, 1.0f, pReverbDamping->load());
+    reverbParams.wetLevel = reverbMix;
+    reverbParams.dryLevel = 1.0f - reverbMix;
+    reverbParams.width = juce::jlimit (0.0f, 1.0f, pReverbWidth->load());
+    reverbParams.freezeMode = 0.0f;
+    reverb.setParameters (reverbParams);
+
     // Cuánto se aplica el efecto de pumping (VOLUME): 0 = nada, 1 = completo
     const float depth = juce::jlimit (0.0f, 1.0f, pDepth->load());
     const float minimumGain = 1.0f - depth * (1.0f - 0.22f);
@@ -255,9 +284,9 @@ void SaichanProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     const bool lowPassAutoEnabled = pLowPassAuto->load() > 0.5f;
     const bool highPassAutoEnabled = pHighPassAuto->load() > 0.5f;
-    const int barsChoices[] = { 4, 8, 16, 32 };
-    const int lowPassBarsIndex = juce::jlimit (0, 3, juce::roundToInt (pLowPassBars->load()));
-    const int highPassBarsIndex = juce::jlimit (0, 3, juce::roundToInt (pHighPassBars->load()));
+    const int barsChoices[] = { 4, 8, 16 };
+    const int lowPassBarsIndex = juce::jlimit (0, 2, juce::roundToInt (pLowPassBars->load()));
+    const int highPassBarsIndex = juce::jlimit (0, 2, juce::roundToInt (pHighPassBars->load()));
     const int lowPassRiseBars = barsChoices[lowPassBarsIndex];
     const int highPassRiseBars = barsChoices[highPassBarsIndex];
     const double lowPassRiseDurationBeats = (double) lowPassRiseBars * 4.0;
@@ -536,6 +565,9 @@ void SaichanProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         // 6. Avanzar el buffer de delay
         pitchWritePosition = (pitchWritePosition + 1) % delaySize;
     }
+
+    // Reverb estéreo al final de la cadena, después del procesamiento principal.
+    reverb.processStereo (left, right, numSamples);
 
     meter.store (1.0f - currentGain);
     visualPhase.store ((float) pumpPhase);
