@@ -140,8 +140,12 @@ namespace SaichanLicense
             const auto machineHash = payloadObject->getProperty ("machineHash").toString();
             const auto version = (int) payloadObject->getProperty ("version");
             juce::String machineGuid;
-            if (version != 1 || product != productId || ! getMachineGuid (machineGuid))
-            { error = "La licencia no corresponde a este producto o equipo."; return false; }
+            if (version != 2 || product != productId || ! getMachineGuid (machineGuid))
+            { error = "La licencia requiere una renovación online o no corresponde a este producto."; return false; }
+            const auto validUntil = payloadObject->getProperty ("validUntil").toString();
+            const auto nowIso = juce::Time::getCurrentTime().toISO8601 (true);
+            if (validUntil.isEmpty() || validUntil <= nowIso)
+            { error = "El período de 7 días venció. Conectate a Internet para renovar la licencia."; return false; }
             const auto hashInput = (productId + ":" + machineGuid).toStdString();
             std::vector<BYTE> input (hashInput.begin(), hashInput.end()), expected;
             if (! sha256 (input, expected)) { error = "No se pudo comprobar el equipo."; return false; }
@@ -179,15 +183,12 @@ namespace SaichanLicense
             return true;
         }
 
-        bool postActivation (const juce::String& serial, juce::String& response, juce::String& error)
+        bool postJson (const juce::String& path, const juce::String& json, juce::String& response, juce::String& error)
         {
-            juce::String machineGuid;
-            if (! getMachineGuid (machineGuid)) { error = "No se pudo obtener el identificador de esta PC."; return false; }
-            const juce::String json = "{\"serial\":\"" + serial.toUpperCase().trim() + "\",\"machineId\":\"" + machineGuid + "\"}";
             HINTERNET session = WinHttpOpen (L"SaichanLicense/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
             if (! session) { error = "No se pudo iniciar la conexión de Windows."; return false; }
             HINTERNET connection = WinHttpConnect (session, apiHost.toWideCharPointer(), INTERNET_DEFAULT_HTTPS_PORT, 0);
-            HINTERNET request = connection ? WinHttpOpenRequest (connection, L"POST", apiPath.toWideCharPointer(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
+            HINTERNET request = connection ? WinHttpOpenRequest (connection, L"POST", path.toWideCharPointer(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
             bool ok = request != nullptr;
             if (ok)
             {
@@ -236,8 +237,49 @@ namespace SaichanLicense
 #if defined(_WIN32)
         juce::String signedValue;
         if (! readProtectedLicense (signedValue)) { licensed.store (false); error = "Ingresá tu número de serie para activar el plugin."; return false; }
-        const bool ok = verifySignedLicense (signedValue, error);
+        // Las licencias v1 perpetuas se migran obligatoriamente online. Las v2 vigentes
+        // permiten abrir offline hasta validUntil y se renuevan al iniciar el plugin.
+        const int dot = signedValue.indexOfChar ('.');
+        juce::String payloadText;
+        if (dot > 0)
+        {
+            std::vector<BYTE> bytes;
+            if (base64Decode (signedValue.substring (0, dot), bytes))
+                payloadText = juce::String::fromUTF8 (reinterpret_cast<const char*> (bytes.data()), (int) bytes.size());
+        }
+        auto parsed = juce::JSON::parse (payloadText);
+        auto* obj = parsed.getDynamicObject();
+        const int version = obj != nullptr ? (int) obj->getProperty ("version") : 0;
+        juce::String machineGuid;
+        bool renewed = false;
+        bool serverRejected = false;
+        if (obj != nullptr && getMachineGuid (machineGuid))
+        {
+            const auto licenseId = obj->getProperty ("licenseId").toString();
+            if (licenseId.isNotEmpty())
+            {
+                const juce::String requestJson = "{\"licenseId\":\"" + licenseId + "\",\"machineId\":\"" + machineGuid + "\"}";
+                juce::String response, netError;
+                if (postJson ("/v1/validate", requestJson, response, netError))
+                {
+                    auto serverReply = juce::JSON::parse (response);
+                    auto* reply = serverReply.getDynamicObject();
+                    const auto newSigned = reply != nullptr ? reply->getProperty ("signedLicense").toString() : juce::String();
+                    juce::String verifyError;
+                    if (newSigned.isNotEmpty() && verifySignedLicense (newSigned, verifyError) && saveProtectedLicense (newSigned))
+                    { signedValue = newSigned; renewed = true; }
+                }
+                else if (response.isNotEmpty())
+                    serverRejected = true; // respuesta HTTP de rechazo: transferencia/revocación
+            }
+        }
+        juce::String verifyError;
+        bool ok = ! serverRejected && verifySignedLicense (signedValue, verifyError);
+        if (! ok && version == 1) error = "Esta licencia antigua necesita validarse online. Si fue transferida, ya no está autorizada en esta PC.";
+        else if (serverRejected) error = "El servidor rechazó esta PC. La licencia fue transferida o revocada.";
+        else if (! ok) error = verifyError;
         licensed.store (ok);
+        if (ok) error = renewed ? "Licencia renovada por 7 días." : "Licencia vigente offline.";
         return ok;
 #else
         licensed.store (false); error = "La activación está disponible en Windows."; return false;
@@ -247,8 +289,11 @@ namespace SaichanLicense
     bool activateOnline (const juce::String& serial, juce::String& error)
     {
 #if defined(_WIN32)
+        juce::String machineGuid;
+        if (! getMachineGuid (machineGuid)) { error = "No se pudo obtener el identificador de esta PC."; return false; }
+        const juce::String requestJson = "{\"serial\":\"" + serial.toUpperCase().trim() + "\",\"machineId\":\"" + machineGuid + "\"}";
         juce::String response;
-        if (! postActivation (serial, response, error)) return false;
+        if (! postJson ("/v1/activate", requestJson, response, error)) return false;
         const auto parsed = juce::JSON::parse (response);
         if (! parsed.isObject()) { error = "Respuesta del servidor inválida."; return false; }
         auto* obj = parsed.getDynamicObject();
