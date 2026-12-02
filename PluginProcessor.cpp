@@ -26,10 +26,10 @@ SaichanProcessor::SaichanProcessor()
     pNoiseHighPass = apvts.getRawParameterValue ("noisehp");
     pNoiseLowPass  = apvts.getRawParameterValue ("noiselp");
     pOutput    = apvts.getRawParameterValue ("output");
-    pReverbMix = apvts.getRawParameterValue ("reverbmix");
-    pReverbSize = apvts.getRawParameterValue ("reverbsize");
-    pReverbDamping = apvts.getRawParameterValue ("reverbdamping");
-    pReverbWidth = apvts.getRawParameterValue ("reverbwidth");
+    pEchoMix = apvts.getRawParameterValue ("echomix");
+    pEchoTime = apvts.getRawParameterValue ("echotime");
+    pEchoFeedback = apvts.getRawParameterValue ("echofeedback");
+    pEchoFilter = apvts.getRawParameterValue ("echofilter");
 }
 
 //==============================================================================
@@ -112,17 +112,17 @@ SaichanProcessor::createParameterLayout()
         juce::NormalisableRange<float> (-24.0f, 12.0f, 0.01f), 0.0f));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
-        juce::ParameterID { "reverbmix", 1 }, "REVERB MIX",
+        juce::ParameterID { "echomix", 1 }, "DUB ECHO MIX",
         juce::NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
-        juce::ParameterID { "reverbsize", 1 }, "REVERB SIZE",
-        juce::NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.5f));
+        juce::ParameterID { "echotime", 1 }, "DUB ECHO TIME",
+        juce::NormalisableRange<float> (50.0f, 1000.0f, 1.0f), 375.0f));
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
-        juce::ParameterID { "reverbdamping", 1 }, "REVERB DAMPING",
-        juce::NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.5f));
+        juce::ParameterID { "echofeedback", 1 }, "DUB ECHO FEEDBACK",
+        juce::NormalisableRange<float> (0.0f, 0.90f, 0.001f), 0.35f));
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
-        juce::ParameterID { "reverbwidth", 1 }, "REVERB WIDTH",
-        juce::NormalisableRange<float> (0.0f, 1.0f, 0.001f), 1.0f));
+        juce::ParameterID { "echofilter", 1 }, "DUB ECHO FILTER",
+        juce::NormalisableRange<float> (300.0f, 12000.0f, 1.0f, 0.35f), 6000.0f));
 
     return { params.begin(), params.end() };
 }
@@ -209,8 +209,10 @@ void SaichanProcessor::prepareToPlay (double sr, int)
 
     pitchDelayBuffer.setSize (2, juce::jmax (2048, (int) (sampleRate * 0.25)));
     pitchDelayBuffer.clear();
-    reverb.reset();
-    reverb.setSampleRate (sampleRate);
+    echoDelayBuffer.setSize (2, juce::jmax (2, (int) std::ceil (sampleRate * 2.0)));
+    echoDelayBuffer.clear();
+    echoWritePosition = 0;
+    echoFilterStateL = echoFilterStateR = 0.0f;
 
     for (int ch = 0; ch < 2; ++ch)
         for (int s = 0; s < filterStages; ++s)
@@ -253,16 +255,6 @@ void SaichanProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     const float outputDb = pOutput->load();
     const float noiseLevel = pNoise->load();
     const bool noiseFollowsRate = pNoiseSync->load() > 0.5f;
-
-    juce::Reverb::Parameters reverbParams;
-    const float reverbMix = juce::jlimit (0.0f, 1.0f, pReverbMix->load());
-    reverbParams.roomSize = juce::jlimit (0.0f, 1.0f, pReverbSize->load());
-    reverbParams.damping = juce::jlimit (0.0f, 1.0f, pReverbDamping->load());
-    reverbParams.wetLevel = reverbMix;
-    reverbParams.dryLevel = 1.0f - reverbMix;
-    reverbParams.width = juce::jlimit (0.0f, 1.0f, pReverbWidth->load());
-    reverbParams.freezeMode = 0.0f;
-    reverb.setParameters (reverbParams);
 
     // Cuánto se aplica el efecto de pumping (VOLUME): 0 = nada, 1 = completo
     const float depth = juce::jlimit (0.0f, 1.0f, pDepth->load());
@@ -566,8 +558,39 @@ void SaichanProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         pitchWritePosition = (pitchWritePosition + 1) % delaySize;
     }
 
-    // Reverb estéreo al final de la cadena, después del procesamiento principal.
-    reverb.processStereo (left, right, numSamples);
+    // DUB ECHO estéreo al final de la cadena.
+    const float echoMix = juce::jlimit (0.0f, 1.0f, pEchoMix->load());
+    const float echoFeedback = juce::jlimit (0.0f, 0.90f, pEchoFeedback->load());
+    const float echoTimeMs = juce::jlimit (50.0f, 1000.0f, pEchoTime->load());
+    const float echoCutoff = juce::jlimit (300.0f, 12000.0f, pEchoFilter->load());
+    const int echoDelaySamples = juce::jlimit (1, echoDelayBuffer.getNumSamples() - 1,
+        (int) std::round (echoTimeMs * 0.001 * sampleRate));
+    const float echoFilterCoefficient = 1.0f - std::exp (
+        -2.0f * juce::MathConstants<float>::pi * echoCutoff / (float) sampleRate);
+
+    for (int i = 0; i < numSamples; ++i)
+    {
+        const int readPosition = (echoWritePosition - echoDelaySamples
+                                  + echoDelayBuffer.getNumSamples())
+                                  % echoDelayBuffer.getNumSamples();
+
+        const float dryL = left[i];
+        const float dryR = right[i];
+        const float delayedL = echoDelayBuffer.getSample (0, readPosition);
+        const float delayedR = echoDelayBuffer.getSample (1, readPosition);
+
+        echoFilterStateL += echoFilterCoefficient * (delayedL - echoFilterStateL);
+        echoFilterStateR += echoFilterCoefficient * (delayedR - echoFilterStateR);
+
+        // Feedback cruzado para un efecto ping-pong estéreo.
+        echoDelayBuffer.setSample (0, echoWritePosition, dryL + echoFilterStateR * echoFeedback);
+        echoDelayBuffer.setSample (1, echoWritePosition, dryR + echoFilterStateL * echoFeedback);
+
+        left[i] = dryL * (1.0f - echoMix) + delayedL * echoMix;
+        right[i] = dryR * (1.0f - echoMix) + delayedR * echoMix;
+
+        echoWritePosition = (echoWritePosition + 1) % echoDelayBuffer.getNumSamples();
+    }
 
     meter.store (1.0f - currentGain);
     visualPhase.store ((float) pumpPhase);

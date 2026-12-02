@@ -129,12 +129,15 @@ private:
     std::atomic<float>* pNoiseHighPass = nullptr;
     std::atomic<float>* pNoiseLowPass = nullptr;
     std::atomic<float>* pOutput = nullptr;
-    std::atomic<float>* pReverbMix = nullptr;
-    std::atomic<float>* pReverbSize = nullptr;
-    std::atomic<float>* pReverbDamping = nullptr;
-    std::atomic<float>* pReverbWidth = nullptr;
+    std::atomic<float>* pEchoMix = nullptr;
+    std::atomic<float>* pEchoTime = nullptr;
+    std::atomic<float>* pEchoFeedback = nullptr;
+    std::atomic<float>* pEchoFilter = nullptr;
 
-    juce::Reverb reverb;
+    juce::AudioBuffer<float> echoDelayBuffer;
+    int echoWritePosition = 0;
+    float echoFilterStateL = 0.0f;
+    float echoFilterStateR = 0.0f;
 
     std::atomic<float> meter { 0.0f };
     std::atomic<float> visualPhase { 0.0f };
