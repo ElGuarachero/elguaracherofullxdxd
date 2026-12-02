@@ -32,7 +32,8 @@ juce_add_binary_data (SaichanAssets SOURCES
 
 target_sources (ElMaestroSaichan PRIVATE
     PluginProcessor.cpp
-    PluginEditor.cpp)
+    PluginEditor.cpp
+    SaichanLicense.cpp)
 
 target_compile_definitions (ElMaestroSaichan PUBLIC
     JUCE_WEB_BROWSER=0
@@ -51,3 +52,7 @@ target_link_libraries (ElMaestroSaichan PRIVATE
     juce::juce_audio_plugin_client)
 
 target_compile_features (ElMaestroSaichan PRIVATE cxx_std_17)
+
+if (WIN32)
+    target_link_libraries (ElMaestroSaichan PRIVATE bcrypt crypt32 winhttp advapi32)
+endif()
