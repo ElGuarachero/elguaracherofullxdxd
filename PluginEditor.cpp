@@ -281,6 +281,26 @@ SaichanEditor::SaichanEditor (SaichanProcessor& p)
         background = background.rescaled (windowSize, windowSize,
                                           juce::Graphics::highResamplingQuality);
 
+    // Convierte el logo original en una silueta negra y prepara su capa de neón celeste.
+    if (logo.isValid())
+    {
+        juce::Image blackLogo (juce::Image::ARGB, logo.getWidth(), logo.getHeight(), true);
+        logoGlow = juce::Image (juce::Image::ARGB, logo.getWidth(), logo.getHeight(), true);
+
+        for (int y = 0; y < logo.getHeight(); ++y)
+        {
+            for (int x = 0; x < logo.getWidth(); ++x)
+            {
+                const auto sourcePixel = logo.getPixelAt (x, y);
+                const auto alpha = sourcePixel.getAlpha();
+                blackLogo.setPixelAt (x, y, juce::Colour (0xff000000).withAlpha (alpha / 255.0f));
+                logoGlow.setPixelAt (x, y, NeonLookAndFeel::skyCore.withAlpha (alpha / 255.0f));
+            }
+        }
+
+        logo = blackLogo;
+    }
+
     auto styleKnob = [] (juce::Slider& s)
     {
         s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -472,9 +492,25 @@ void SaichanEditor::paint (juce::Graphics& g)
     drawBulge (g, background, earLeft,  proportion (highPassKnob));
     drawBulge (g, background, earRight, proportion (lowPassKnob));
 
+    // Logo separado del personaje, ubicado a la derecha con halo de neón celeste.
     if (logo.isValid())
-        g.drawImageWithin (logo, 280, 280, 240, 240,
+    {
+        const juce::Rectangle<int> logoArea (574, 112, 190, 190);
+
+        if (logoGlow.isValid())
+        {
+            g.setOpacity (0.18f);
+            for (int offset = -5; offset <= 5; offset += 2)
+                g.drawImageWithin (logoGlow, logoArea.getX() + offset, logoArea.getY() + offset,
+                                   logoArea.getWidth(), logoArea.getHeight(),
+                                   juce::RectanglePlacement::centred);
+            g.setOpacity (1.0f);
+        }
+
+        g.drawImageWithin (logo, logoArea.getX(), logoArea.getY(),
+                           logoArea.getWidth(), logoArea.getHeight(),
                            juce::RectanglePlacement::centred);
+    }
 
 
     g.setColour (NeonLookAndFeel::sky.withAlpha (0.7f));

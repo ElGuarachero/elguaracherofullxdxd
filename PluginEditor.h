@@ -59,6 +59,7 @@ private:
 
     juce::Image background;
     juce::Image logo;
+    juce::Image logoGlow;
 
     juce::Slider rateKnob;
     juce::Slider volumeKnob;
