@@ -295,9 +295,16 @@ SaichanEditor::SaichanEditor (SaichanProcessor& p)
         juce::String message;
         const bool ok = processor.activateLicense (serialEntry.getText(), message);
         if (ok)
+        {
+            serialEntry.setVisible (false);
+            activateButton.setVisible (false);
             licenseStatusLabel.setText ("LICENCIA ACTIVADA", juce::dontSendNotification);
+            licenseStatusLabel.setBounds (300, 38, 245, 36);
+        }
         else
+        {
             licenseStatusLabel.setText (message, juce::dontSendNotification);
+        }
 
         licenseStatusLabel.setColour (juce::Label::textColourId,
                                       ok ? juce::Colours::lightgreen : juce::Colours::orange);
@@ -312,6 +319,13 @@ SaichanEditor::SaichanEditor (SaichanProcessor& p)
     addAndMakeVisible (activateButton);
 
     const bool alreadyLicensed = processor.isLicenseActive();
+    if (alreadyLicensed)
+    {
+        serialEntry.setVisible (false);
+        activateButton.setVisible (false);
+        licenseStatusLabel.setBounds (300, 38, 245, 36);
+    }
+
     licenseStatusLabel.setText (alreadyLicensed ? "LICENCIA ACTIVADA" : processor.getLicenseStatus(),
                                 juce::dontSendNotification);
     licenseStatusLabel.setJustificationType (juce::Justification::centred);
