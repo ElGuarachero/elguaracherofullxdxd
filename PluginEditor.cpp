@@ -277,7 +277,9 @@ SaichanEditor::SaichanEditor (SaichanProcessor& p)
     setLookAndFeel (&laf);
     setSize (windowSize, windowSize);
 
-    serialEntry.setTextToShowWhenEmpty ("INGRESÁ TU NÚMERO DE SERIE", juce::Colours::lightgrey);
+    serialEntry.setTextToShowWhenEmpty (
+        juce::String::fromUTF8 ("INGRES" "\xC3\x81" " TU N" "\xC3\x9A" "MERO DE SERIE"),
+        juce::Colours::lightgrey);
     serialEntry.setInputRestrictions (39, "0123456789abcdefABCDEF-");
     serialEntry.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff0c2033));
     serialEntry.setColour (juce::TextEditor::outlineColourId, NeonLookAndFeel::sky);
@@ -292,17 +294,34 @@ SaichanEditor::SaichanEditor (SaichanProcessor& p)
         licenseStatusLabel.setText ("CONECTANDO CON EL SERVIDOR...", juce::dontSendNotification);
         juce::String message;
         const bool ok = processor.activateLicense (serialEntry.getText(), message);
-        licenseStatusLabel.setText (message, juce::dontSendNotification);
-        licenseStatusLabel.setColour (juce::Label::textColourId, ok ? juce::Colours::lightgreen : juce::Colours::orange);
+        if (ok)
+            licenseStatusLabel.setText ("LICENCIA ACTIVADA", juce::dontSendNotification);
+        else
+            licenseStatusLabel.setText (message, juce::dontSendNotification);
+
+        licenseStatusLabel.setColour (juce::Label::textColourId,
+                                      ok ? juce::Colours::lightgreen : juce::Colours::orange);
+        licenseStatusLabel.setColour (juce::Label::backgroundColourId,
+                                      juce::Colour (0xd0102418));
+        licenseStatusLabel.setColour (juce::Label::outlineColourId,
+                                      ok ? juce::Colours::limegreen : NeonLookAndFeel::sky);
+        licenseStatusLabel.setBorderSize (juce::BorderSize<int> (1));
         activateButton.setEnabled (true);
         repaint();
     };
     addAndMakeVisible (activateButton);
 
-    licenseStatusLabel.setText (processor.getLicenseStatus(), juce::dontSendNotification);
+    const bool alreadyLicensed = processor.isLicenseActive();
+    licenseStatusLabel.setText (alreadyLicensed ? "LICENCIA ACTIVADA" : processor.getLicenseStatus(),
+                                juce::dontSendNotification);
     licenseStatusLabel.setJustificationType (juce::Justification::centred);
-    licenseStatusLabel.setFont (juce::Font (11.0f, juce::Font::bold));
-    licenseStatusLabel.setColour (juce::Label::textColourId, processor.isLicenseActive() ? juce::Colours::lightgreen : NeonLookAndFeel::sky);
+    licenseStatusLabel.setFont (juce::Font (12.0f, juce::Font::bold));
+    licenseStatusLabel.setColour (juce::Label::textColourId,
+                                  alreadyLicensed ? juce::Colours::lightgreen : NeonLookAndFeel::sky);
+    licenseStatusLabel.setColour (juce::Label::backgroundColourId, juce::Colour (0xd0102418));
+    licenseStatusLabel.setColour (juce::Label::outlineColourId,
+                                  alreadyLicensed ? juce::Colours::limegreen : NeonLookAndFeel::sky);
+    licenseStatusLabel.setBorderSize (juce::BorderSize<int> (1));
     addAndMakeVisible (licenseStatusLabel);
 
     if (background.isValid())
